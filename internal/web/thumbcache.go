@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path"
 
 	"github.com/blamoo/sugoi/internal/fsutil"
 )
@@ -16,8 +15,6 @@ func (srv *Server) renderThumbCache(w http.ResponseWriter, r *http.Request, hash
 	}
 
 	fname := srv.cfg.CacheFile("thing/file", hash, file)
-	os.MkdirAll(path.Dir(fname), 0755)
-
 	f, err := os.Open(fname)
 
 	if os.IsNotExist(err) {

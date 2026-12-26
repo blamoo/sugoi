@@ -27,6 +27,7 @@ const shutdownReindexTimeout = 30 * time.Second
 func main() {
 	configPath := flag.String("c", "./config/sugoi.json", "Path to the configuration file. Default: ./config/sugoi.json")
 	user := flag.Bool("u", false, "Adds a new user or changes de password of an existing user on your config file.")
+	cleanCache := flag.Bool("clean-cache", false, "Removes cached thumbnails and page lists of items that are no longer in files.txt, then exits. Safe while the server is running.")
 	flag.Parse()
 
 	InitializeLogging()
@@ -49,6 +50,12 @@ func main() {
 		os.Exit(5)
 	}
 	slog.Info("file list loaded", "files", len(lib.List))
+
+	// before opening the search index, which a running server keeps locked
+	if *cleanCache {
+		CleanCache(lib)
+		return
+	}
 
 	index, err := search.Open(cfg.DatabaseDir)
 	if err != nil {
@@ -94,6 +101,21 @@ func main() {
 	}
 
 	slog.Info("owo, stopped")
+}
+
+// CleanCache runs the -clean-cache command.
+func CleanCache(lib *library.Library) {
+	res, err := lib.CleanCache()
+	if err != nil {
+		slog.Error("cleaning the cache", "err", err)
+		os.Exit(6)
+	}
+
+	fmt.Printf("%d orphaned items removed from the cache (%d files, %.1f MB)\n", res.Items, res.Files, float64(res.Bytes)/1e6)
+	if res.Failed > 0 {
+		fmt.Printf("%d couldn't be removed\n", res.Failed)
+		os.Exit(6)
+	}
 }
 
 // loadConfig reads the config file. When the session key is missing it prints

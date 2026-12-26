@@ -13,6 +13,7 @@ go build -o sugoi .            # build (binary name is gitignored)
 ./sugoi                        # run; reads ./config/sugoi.json by default
 ./sugoi -c path/to/config.json # alternate config
 ./sugoi -u                     # interactive: add user / change password, rewrites the config file
+./sugoi -clean-cache           # delete cached thumbnails/page lists of items no longer in files.txt (Library.CleanCache; refuses an empty list)
 go test -race ./...            # all tests (web tests read templates/static from the repo root)
 go test ./internal/web -run TestPages   # a single test
 go vet ./...

@@ -496,6 +496,18 @@ func TestReindexFromSystemPage(t *testing.T) {
 	expectStatus(t, ts.post("/system", url.Values{"action": {"nope"}}), http.StatusInternalServerError)
 }
 
+// Otherwise pages still open in a browser would bring back the directories
+// removed by CleanCache.
+func TestUnknownThumbnailLeavesNoCacheDirectory(t *testing.T) {
+	ts := newTestServer(t, false)
+	gone := strings.Repeat("0", 40)
+
+	expectStatus(t, ts.get("/thing/file/"+gone+"/1.png?size=thumb"), http.StatusNotFound)
+	if _, err := os.Stat(filepath.Join(ts.cfg.CacheDir, "thing/file", gone)); !os.IsNotExist(err) {
+		t.Errorf("directory created for an unknown item: %v", err)
+	}
+}
+
 func TestLogout(t *testing.T) {
 	ts := newTestServer(t, false)
 
