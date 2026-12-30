@@ -1,6 +1,7 @@
 package search
 
 import (
+	"fmt"
 	"math/rand/v2"
 	"strconv"
 	"strings"
@@ -9,7 +10,9 @@ import (
 )
 
 // RandomPoolSize is the number of random sort keys stored per document; a
-// random search sorts by one of them ("random.<n>").
+// random search sorts by one of them ("random.<n>"). They are fixed-width
+// strings, not numbers: Bleve indexes a number as 16 terms (for range queries),
+// and those unique terms used to be most of the index.
 const RandomPoolSize = 10
 
 // Keywords are the untokenized copies of KeywordFields.
@@ -35,7 +38,7 @@ type Document struct {
 	metadata.Dynamic
 	Keywords
 	SortKeys
-	Random map[string]int       `json:"random,omitempty"`
+	Random map[string]string    `json:"random,omitempty"`
 	Url    metadata.StringArray `json:"url,omitempty"`
 }
 
@@ -44,9 +47,9 @@ type Document struct {
 func NewDocument(static metadata.Static, dynamic metadata.Dynamic) Document {
 	doc := Document{Static: static, Dynamic: dynamic}
 
-	doc.Random = make(map[string]int, RandomPoolSize)
+	doc.Random = make(map[string]string, RandomPoolSize)
 	for i := range RandomPoolSize {
-		doc.Random[strconv.Itoa(i)] = rand.Int()
+		doc.Random[strconv.Itoa(i)] = fmt.Sprintf("%08x", rand.Uint32())
 	}
 
 	doc.Url = append(doc.Url, doc.Urls...)

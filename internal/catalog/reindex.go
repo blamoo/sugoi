@@ -3,11 +3,21 @@ package catalog
 import (
 	"fmt"
 	"log/slog"
+	"runtime"
+	"slices"
 	"sync"
 	"time"
+
+	"github.com/blamoo/sugoi/internal/library"
 )
 
 const reindexBatchSize = 500
+
+// reindexWorkers is how many batches are built at once. Each one also keeps
+// Bleve's own goroutines busy, so half the CPUs is enough.
+func reindexWorkers() int {
+	return max(1, runtime.NumCPU()/2)
+}
 
 // ReindexJob rebuilds the whole search index in the background. Its state is
 // read by the status page while the job writes it, so every access goes
@@ -46,8 +56,8 @@ func (job *ReindexJob) Running() bool {
 	return job.status.Running
 }
 
-// Cancel asks a running job to stop after the current item. The index is then
-// incomplete until the next full reindex.
+// Cancel asks a running job to stop. The index is then incomplete until the
+// next full reindex.
 func (job *ReindexJob) Cancel() {
 	job.mu.Lock()
 	defer job.mu.Unlock()
@@ -117,63 +127,24 @@ func (job *ReindexJob) Start() error {
 			return
 		}
 
-		batch := c.Index.NewBatch()
-		pending := 0
-		cancelled := false
-
-		percent := func() float64 {
-			s := job.Status()
-			return float64(s.Processed) / float64(s.Total) * 100
-		}
-
-		for _, file := range lib.List {
-			if job.cancelled() {
-				job.log("Cancelled")
-				cancelled = true
-				break
-			}
-
-			// warms the page-list cache for the reader
-			if thing, err := c.Get(file.Hash); err == nil {
-				thing.PageFiles()
-			}
-
-			err = batch.Index(file.Hash, c.document(file))
-			if err != nil {
-				job.update(func(s *ReindexStatus) {
-					s.Error++
-					s.Processed++
-					s.Log = append(s.Log, fmt.Sprintf("%s: %s", file.Key, err))
-				})
-				continue
-			}
-
-			pending++
-			job.update(func(s *ReindexStatus) {
-				s.Ok++
-				s.Processed++
-			})
-
-			if pending >= reindexBatchSize {
-				job.log("(%.1f%%) Processing batch of %d files", percent(), pending)
-				err = c.Index.Batch(batch)
-				if err != nil {
-					job.log("(%.1f%%) Error: %s", percent(), err)
+		batches := make(chan []*library.File)
+		var wg sync.WaitGroup
+		for range reindexWorkers() {
+			wg.Go(func() {
+				for files := range batches {
+					job.indexBatch(files)
 				}
-				batch = c.Index.NewBatch()
-				pending = 0
-			}
+			})
 		}
+		for files := range slices.Chunk(lib.List, reindexBatchSize) {
+			batches <- files
+		}
+		close(batches)
+		wg.Wait()
 
-		if pending > 0 {
-			job.log("(%.1f%%) Processing final batch of %d files", percent(), pending)
-			err = c.Index.Batch(batch)
-			if err != nil {
-				job.log("Error: %s", err)
-				return
-			}
-		}
-		if !cancelled {
+		if job.cancelled() {
+			job.log("Cancelled")
+		} else {
 			job.log("Reindex finished")
 		}
 
@@ -183,4 +154,50 @@ func (job *ReindexJob) Start() error {
 	}()
 
 	return nil
+}
+
+// indexBatch indexes the files in a single batch. Several run at once, each with
+// its own files. A cancelled job stops at the current item, without committing
+// the batch.
+func (job *ReindexJob) indexBatch(files []*library.File) {
+	c := job.catalog
+	batch := c.Index.NewBatch()
+	pending := 0
+
+	for _, file := range files {
+		if job.cancelled() {
+			return
+		}
+
+		doc := c.document(file)
+
+		// warms the page-list cache for the reader
+		if len(doc.Files) == 0 {
+			c.Library().Pages(file)
+		}
+
+		err := batch.Index(file.Hash, doc)
+		if err != nil {
+			job.update(func(s *ReindexStatus) {
+				s.Error++
+				s.Processed++
+				s.Log = append(s.Log, fmt.Sprintf("%s: %s", file.Key, err))
+			})
+			continue
+		}
+		pending++
+	}
+
+	err := c.Index.Batch(batch)
+	job.update(func(s *ReindexStatus) {
+		s.Processed += pending
+		percent := float64(s.Processed) / float64(s.Total) * 100
+		if err != nil {
+			s.Error += pending
+			s.Log = append(s.Log, fmt.Sprintf("(%.1f%%) Error: %s", percent, err))
+			return
+		}
+		s.Ok += pending
+		s.Log = append(s.Log, fmt.Sprintf("(%.1f%%) Indexed a batch of %d files", percent, pending))
+	})
 }

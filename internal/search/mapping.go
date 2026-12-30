@@ -1,6 +1,8 @@
 package search
 
 import (
+	"strconv"
+
 	"github.com/blevesearch/bleve/v2"
 	"github.com/blevesearch/bleve/v2/analysis/analyzer/custom"
 	"github.com/blevesearch/bleve/v2/analysis/token/lowercase"
@@ -67,12 +69,18 @@ func BuildMapping() *mapping.IndexMappingImpl {
 		thingMapping.AddFieldMappingsAt(name+"_kw", keywordMapping)
 	}
 
-	// SortKeys: only sorted by, so kept out of _all and not stored.
+	// SortKeys and Random: only sorted by, so kept out of _all and not stored.
 	sortMapping := bleve.NewKeywordFieldMapping()
 	sortMapping.IncludeInAll = false
 	sortMapping.Store = false
 	thingMapping.AddFieldMappingsAt("title_sort", sortMapping)
 	thingMapping.AddFieldMappingsAt("collection_sort", sortMapping)
+
+	randomMapping := bleve.NewDocumentStaticMapping()
+	for i := range RandomPoolSize {
+		randomMapping.AddFieldMappingsAt(strconv.Itoa(i), sortMapping)
+	}
+	thingMapping.AddSubDocumentMapping("random", randomMapping)
 
 	return indexMapping
 }

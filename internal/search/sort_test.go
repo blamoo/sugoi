@@ -1,6 +1,7 @@
 package search
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"testing"
@@ -87,5 +88,33 @@ func TestSortTieBreakIsStable(t *testing.T) {
 	want := []string{"doc0", "doc1", "doc2", "doc3", "doc4"}
 	if got := sortedIDs(t, idx, "-rating", "_id"); !slices.Equal(got, want) {
 		t.Errorf("equal ratings = %v, want by ID %v", got, want)
+	}
+}
+
+func TestRandomKeysOnlySort(t *testing.T) {
+	idx := newTestIndex(t)
+
+	want := map[string]string{}
+	for i := range 20 {
+		id := fmt.Sprintf("%02d", i)
+		doc := NewDocument(metadata.Static{Title: "Item"}, metadata.Dynamic{})
+		if len(doc.Random) != RandomPoolSize {
+			t.Fatalf("%d random keys", len(doc.Random))
+		}
+		want[id] = doc.Random["3"]
+		if err := idx.Index(id, doc); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	got := sortedIDs(t, idx, "random.3")
+	if len(got) != len(want) || !slices.IsSortedFunc(got, func(a, b string) int { return cmp.Compare(want[a], want[b]) }) {
+		t.Errorf("not sorted by the random key: %v", got)
+	}
+
+	// kept out of _all
+	res, err := idx.Search(bleve.NewSearchRequest(bleve.NewTermQuery(want["00"])))
+	if err != nil || res.Total != 0 {
+		t.Errorf("random key found through _all: %d hits, %v", res.Total, err)
 	}
 }

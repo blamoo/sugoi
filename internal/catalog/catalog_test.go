@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/blevesearch/bleve/v2"
+
 	"github.com/blamoo/sugoi/internal/metadata"
 )
 
@@ -116,5 +118,31 @@ func TestReloadKeepsListOnError(t *testing.T) {
 	prev, cur, err := c.Reload()
 	if err != nil || prev != 1 || cur != 2 {
 		t.Fatalf("Reload = %d, %d, %v", prev, cur, err)
+	}
+}
+
+func TestReindexSeveralBatches(t *testing.T) {
+	const count = 2*reindexBatchSize + 1
+
+	var keys []string
+	for i := range count {
+		keys = append(keys, fmt.Sprintf("{{LIB}}/col/item %04d.cbz", i))
+	}
+	c := newTestCatalog(t, keys...)
+
+	if err := c.Reindex.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if !c.Reindex.Wait(30 * time.Second) {
+		t.Fatal("reindex didn't finish")
+	}
+
+	if s := c.Reindex.Status(); s.Ok != count || s.Processed != count || s.Error != 0 {
+		t.Fatalf("status = %+v", s)
+	}
+
+	res, err := c.Index.Search(bleve.NewSearchRequest(bleve.NewMatchAllQuery()))
+	if err != nil || res.Total != count {
+		t.Fatalf("%d documents indexed, %v", res.Total, err)
 	}
 }
