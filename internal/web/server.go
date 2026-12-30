@@ -15,9 +15,6 @@ import (
 	"github.com/blamoo/sugoi/internal/config"
 )
 
-// randomSampleSize is how many hits a random search draws one result from.
-const randomSampleSize = 1000
-
 type Server struct {
 	cfg       *config.Config
 	cat       *catalog.Catalog

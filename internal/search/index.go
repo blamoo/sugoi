@@ -3,11 +3,13 @@
 package search
 
 import (
+	"math/rand/v2"
 	"os"
 	"path"
 	"sync"
 
 	"github.com/blevesearch/bleve/v2"
+	"github.com/blevesearch/bleve/v2/search/query"
 )
 
 // Index is the search index. It can be dropped and recreated (full reindex)
@@ -86,6 +88,30 @@ func (i *Index) Search(req *bleve.SearchRequest) (*bleve.SearchResult, error) {
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	return i.idx.Search(req)
+}
+
+// Random returns the ID of a random match of q, every match having the same
+// chance, or "" if there is none.
+func (i *Index) Random(q query.Query) (string, error) {
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+
+	req := bleve.NewSearchRequest(q)
+	req.Size = 0
+	res, err := i.idx.Search(req)
+	if err != nil || res.Total == 0 {
+		return "", err
+	}
+
+	req = bleve.NewSearchRequest(q)
+	req.From = rand.IntN(int(res.Total))
+	req.Size = 1
+	req.SortBy([]string{"_id"})
+	res, err = i.idx.Search(req)
+	if err != nil || len(res.Hits) == 0 {
+		return "", err
+	}
+	return res.Hits[0].ID, nil
 }
 
 // Index stores (or replaces) one document.

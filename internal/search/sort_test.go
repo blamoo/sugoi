@@ -1,8 +1,8 @@
 package search
 
 import (
-	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 
@@ -91,30 +91,33 @@ func TestSortTieBreakIsStable(t *testing.T) {
 	}
 }
 
-func TestRandomKeysOnlySort(t *testing.T) {
+func TestRandom(t *testing.T) {
 	idx := newTestIndex(t)
 
-	want := map[string]string{}
-	for i := range 20 {
-		id := fmt.Sprintf("%02d", i)
-		doc := NewDocument(metadata.Static{Title: "Item"}, metadata.Dynamic{})
-		if len(doc.Random) != RandomPoolSize {
-			t.Fatalf("%d random keys", len(doc.Random))
+	if id, err := idx.Random(bleve.NewMatchAllQuery()); err != nil || id != "" {
+		t.Fatalf("empty index: %q, %v", id, err)
+	}
+
+	for i := range 10 {
+		title := "Even"
+		if i%2 == 1 {
+			title = "Odd"
 		}
-		want[id] = doc.Random["3"]
-		if err := idx.Index(id, doc); err != nil {
+		if err := idx.Index(fmt.Sprint(i), NewDocument(metadata.Static{Title: title}, metadata.Dynamic{})); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	got := sortedIDs(t, idx, "random.3")
-	if len(got) != len(want) || !slices.IsSortedFunc(got, func(a, b string) int { return cmp.Compare(want[a], want[b]) }) {
-		t.Errorf("not sorted by the random key: %v", got)
+	// every match can be drawn, and nothing else
+	seen := map[string]bool{}
+	for range 300 {
+		id, err := idx.Random(bleve.NewQueryStringQuery("title:odd"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		seen[id] = true
 	}
-
-	// kept out of _all
-	res, err := idx.Search(bleve.NewSearchRequest(bleve.NewTermQuery(want["00"])))
-	if err != nil || res.Total != 0 {
-		t.Errorf("random key found through _all: %d hits, %v", res.Total, err)
+	if got, want := slices.Sorted(maps.Keys(seen)), []string{"1", "3", "5", "7", "9"}; !slices.Equal(got, want) {
+		t.Errorf("drawn = %v, want %v", got, want)
 	}
 }

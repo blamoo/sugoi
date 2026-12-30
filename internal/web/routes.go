@@ -12,7 +12,6 @@ import (
 
 	"io"
 	"math"
-	"math/rand/v2"
 	"mime"
 	"net/http"
 	"net/url"
@@ -165,19 +164,12 @@ func (srv *Server) routeRoot(w http.ResponseWriter, r *http.Request) {
 	searchReq := bleve.NewSearchRequest(query)
 
 	if ok, _ := strconv.ParseBool(r.FormValue("random")); ok {
-		sort := "random." + strconv.Itoa(rand.IntN(search.RandomPoolSize))
-		searchReq.SortBy([]string{sort})
-		searchReq.Size = randomSampleSize
-
-		searchResults, err := srv.cat.Index.Search(searchReq)
+		hash, err := srv.cat.Index.Random(query)
 		if err != nil {
 			srv.renderError(w, r, err.Error())
 			return
 		}
-		hits := len(searchResults.Hits)
-		if hits != 0 {
-			pick := rand.IntN(hits)
-			hash := searchResults.Hits[pick].ID
+		if hash != "" {
 			thing, err := srv.thing(hash)
 			if err != nil {
 				srv.renderError(w, r, err.Error())
